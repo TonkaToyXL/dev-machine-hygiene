@@ -13,7 +13,7 @@ echo "-- Orphan venvs (~/.local/venvs with no matching project) --"
 for v in "$HOME/.local/venvs"/*; do
   [ -d "$v" ] || continue
   name=$(basename "$v")
-  if ! find "$HOME/Projects" "$HOME/Documents" -maxdepth 5 -type d -iname "*${name}*" 2>/dev/null | grep -q .; then
+  if [ -z "$(find "$HOME/Projects" "$HOME/Documents" -maxdepth 5 -type d -iname "*${name}*" -print -quit 2>/dev/null)" ]; then
     echo "ORPHAN VENV: $v ($(du -sh "$v" | cut -f1))"
   fi
 done
