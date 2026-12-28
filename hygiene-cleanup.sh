@@ -29,6 +29,9 @@ archive() {
     n=$((n + 1))
   done
   run mv -- "$src" "$dest"
+  if $EXECUTE; then
+    printf '%q\t%q\n' "$dest" "$src" >>"$ARCHIVE/manifest.tsv"
+  fi
 }
 
 echo "=== Hygiene Cleanup $(date) mode=$($EXECUTE && echo EXECUTE || echo DRY-RUN) ==="

@@ -69,6 +69,19 @@ def test_cleanup_archives_without_overwriting_or_deleting(tmp_path):
     assert (archive / "misc" / "dangling.1").is_symlink()
 
 
+def test_cleanup_manifest_records_where_each_entry_came_from(tmp_path):
+    origins = [tmp_path / "Projects" / name / ".pytest_cache" for name in ("a", "b c")]
+    for origin in origins:
+        origin.mkdir(parents=True)
+
+    run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+
+    manifest = archive_dir(tmp_path) / "manifest.tsv"
+    restore = 'while IFS=$\'\\t\' read -r dest src; do eval "mv -- $dest $src"; done <"$1"'
+    subprocess.run(["bash", "-c", restore, "restore", str(manifest)], check=True)
+    assert all(origin.is_dir() for origin in origins)
+
+
 def test_venv_with_project_is_not_an_orphan_when_a_root_is_missing(tmp_path):
     (tmp_path / "Projects" / "myapp").mkdir(parents=True)
     (tmp_path / ".local" / "venvs" / "myapp").mkdir(parents=True)
