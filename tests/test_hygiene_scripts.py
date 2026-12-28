@@ -82,6 +82,16 @@ def test_cleanup_manifest_records_where_each_entry_came_from(tmp_path):
     assert all(origin.is_dir() for origin in origins)
 
 
+def test_quick_scan_ignores_archived_broken_links(tmp_path):
+    (tmp_path / "Projects" / "p").mkdir(parents=True)
+    (tmp_path / "Projects" / "p" / "dangling").symlink_to(tmp_path / "missing")
+    assert "dangling" in run_script("hygiene-scan.sh", tmp_path)
+
+    run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+
+    assert "dangling" not in run_script("hygiene-scan.sh", tmp_path)
+
+
 def test_venv_with_project_is_not_an_orphan_when_a_root_is_missing(tmp_path):
     (tmp_path / "Projects" / "myapp").mkdir(parents=True)
     (tmp_path / ".local" / "venvs" / "myapp").mkdir(parents=True)

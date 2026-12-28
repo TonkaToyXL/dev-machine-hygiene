@@ -20,7 +20,7 @@ done
 
 echo ""
 echo "-- Broken symlinks in Projects --"
-find "$HOME/Projects" -type l ! -exec test -e {} \; -print 2>/dev/null || true
+find "$HOME/Projects" -path "$HOME/Projects/Archive" -prune -o -type l ! -exec test -e {} \; -print 2>/dev/null || true
 
 echo ""
 echo "-- Codex staging bloat --"
