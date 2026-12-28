@@ -38,6 +38,8 @@ Reports project-like folders outside `~/Projects`, rebuildable caches, broken sy
 
 Rule: **archive first, review, then delete manually.**
 
+Each move is recorded in the archive's `manifest.tsv` as archived path, tab, original path (shell-quoted), so it can be restored with `mv`.
+
 ## Bootstrap templates
 
 `templates/project-bootstrap/` — starter `README` and `.gitignore` for new experiments.

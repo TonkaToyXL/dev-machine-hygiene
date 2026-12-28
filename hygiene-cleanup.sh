@@ -9,13 +9,28 @@ EXECUTE=false
 
 ARCHIVE="$HOME/Projects/Archive/$(date +%Y-%m)-machine-hygiene"
 LOG_DIR="$ARCHIVE/logs"
-mkdir -p "$ARCHIVE"/{codex-tmp,orphan-venvs,empty-stubs,installers,dmgs,misc,logs} "$LOG_DIR"
+if $EXECUTE; then
+  mkdir -p "$ARCHIVE"/{codex-tmp,orphan-venvs,empty-stubs,installers,dmgs,misc,logs} "$LOG_DIR"
+fi
 
 run() {
   if $EXECUTE; then
-    eval "$@"
+    "$@"
   else
-    echo "[DRY-RUN] $*"
+    echo "[DRY-RUN]$(printf ' %q' "$@")"
+  fi
+}
+
+# Move into the archive without overwriting or nesting into an earlier entry
+archive() {
+  local src=$1 dest=$2 n=1
+  while [ -e "$dest" ] || [ -L "$dest" ]; do
+    dest="$2.$n"
+    n=$((n + 1))
+  done
+  run mv -- "$src" "$dest"
+  if $EXECUTE; then
+    printf '%q\t%q\n' "$dest" "$src" >>"$ARCHIVE/manifest.tsv"
   fi
 }
 
@@ -25,15 +40,15 @@ echo "=== Hygiene Cleanup $(date) mode=$($EXECUTE && echo EXECUTE || echo DRY-RU
 if [ -d "$HOME/.codex/.tmp/marketplaces/.staging" ]; then
   cnt=$(find "$HOME/.codex/.tmp/marketplaces/.staging" -maxdepth 1 -type d -name 'marketplace-upgrade-*' 2>/dev/null | wc -l | tr -d ' ')
   sz=$(du -sh "$HOME/.codex/.tmp/marketplaces/.staging" 2>/dev/null | cut -f1)
-  if [ "${cnt:-0}" -gt 5 ] || { [ "$sz" != "0B" ] && [ "${sz%M*}" != "$sz" ]; }; then
-    run "mv '$HOME/.codex/.tmp/marketplaces/.staging' '$ARCHIVE/codex-tmp/staging-$(date +%Y%m%d)'"
-    run "mkdir -p '$HOME/.codex/.tmp/marketplaces/.staging'"
+  if [ "${cnt:-0}" -gt 5 ] || { [[ "$sz" == *[MGT] ]]; }; then
+    archive "$HOME/.codex/.tmp/marketplaces/.staging" "$ARCHIVE/codex-tmp/staging-$(date +%Y%m%d)"
+    run mkdir -p "$HOME/.codex/.tmp/marketplaces/.staging"
   fi
 fi
 
 # Codex bundled cache (regenerates)
 if [ -d "$HOME/.codex/.tmp/bundled-marketplaces" ]; then
-  run "mv '$HOME/.codex/.tmp/bundled-marketplaces' '$ARCHIVE/codex-tmp/bundled-$(date +%Y%m%d)'"
+  archive "$HOME/.codex/.tmp/bundled-marketplaces" "$ARCHIVE/codex-tmp/bundled-$(date +%Y%m%d)"
 fi
 
 # Orphan venvs under ~/.local/venvs with no matching project folder
@@ -41,27 +56,26 @@ if [ -d "$HOME/.local/venvs" ]; then
   for v in "$HOME/.local/venvs"/*; do
     [ -d "$v" ] || continue
     name=$(basename "$v")
-    if ! find "$HOME/Projects" "$HOME/Documents" -maxdepth 5 -type d -iname "*${name}*" 2>/dev/null | grep -q .; then
-      run "mv '$v' '$ARCHIVE/orphan-venvs/'"
+    if [ -z "$(find "$HOME/Projects" "$HOME/Documents" -maxdepth 5 -type d -iname "*${name}*" -print -quit 2>/dev/null)" ]; then
+      archive "$v" "$ARCHIVE/orphan-venvs/$name"
     fi
   done
 fi
 
 # Broken symlinks in Projects
-while IFS= read -r link; do
-  run "rm '$link'"
-done < <(find "$HOME/Projects" -type l ! -exec test -e {} \; -print 2>/dev/null)
+while IFS= read -r -d '' link; do
+  archive "$link" "$ARCHIVE/misc/$(basename "$link")"
+done < <(find "$HOME/Projects" -path "$HOME/Projects/Archive" -prune -o -type l ! -exec test -e {} \; -print0 2>/dev/null)
 
 # pytest caches
-while IFS= read -r d; do
-  run "rm -rf '$d'"
-done < <(find "$HOME/Projects" "$HOME/Documents" -name ".pytest_cache" -type d 2>/dev/null)
+while IFS= read -r -d '' d; do
+  archive "$d" "$ARCHIVE/misc/pytest_cache"
+done < <(find "$HOME/Projects" "$HOME/Documents" -path "$HOME/Projects/Archive" -prune -o -name ".pytest_cache" -type d -prune -print0 2>/dev/null)
 
 # DMGs in Downloads
-run "mkdir -p '$ARCHIVE/dmgs'"
 for f in "$HOME/Downloads/"*.dmg; do
   [ -f "$f" ] || continue
-  run "mv '$f' '$ARCHIVE/dmgs/'"
+  archive "$f" "$ARCHIVE/dmgs/$(basename "$f")"
 done
 
 echo "Done."

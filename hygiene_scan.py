@@ -216,7 +216,10 @@ def find_caches(max_depth: int = 6, min_mb: int = 50) -> tuple[list[CacheHit], l
                 child = path / name
                 if name in CACHE_NAMES:
                     size = size_of(child)
-                    if size.endswith("G") or (size.endswith("M") and float(size[:-1]) >= min_mb):
+                    # "unknown" means du timed out, which happens on the largest trees
+                    if size == "unknown" or size.endswith(("G", "T")) or (
+                        size.endswith("M") and float(size[:-1]) >= min_mb
+                    ):
                         if is_active_runtime_cache(child):
                             watched.append(CacheHit(child, size, "active runtime cache"))
                         else:
