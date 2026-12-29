@@ -38,8 +38,9 @@ archive() {
 venv_is_orphan() {
   local root found
   for root in "$HOME/Projects" "$HOME/Documents"; do
-    [ -e "$root" ] || continue
-    if ! found=$(find "$root" -maxdepth 5 -type d -iname "*$1*" -print -quit 2>/dev/null) && [ -z "$found" ]; then
+    # The trailing slash follows a symlinked root and makes an unreachable target an error
+    [ -e "$root" ] || [ -L "$root" ] || continue
+    if ! found=$(find "$root/" -maxdepth 5 -type d -iname "*$1*" -print -quit 2>/dev/null) && [ -z "$found" ]; then
       echo "SKIP VENV (could not search $root): $1"
       return 1
     fi

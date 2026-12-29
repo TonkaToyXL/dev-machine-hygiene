@@ -177,3 +177,30 @@ def test_folder_holding_only_ds_store_counts_as_empty(monkeypatch, tmp_path):
     empty_dirs = run_script("hygiene-scan.sh", tmp_path).split("-- Orphan venvs")[0]
     assert "finder-only" in empty_dirs
     assert "used" not in empty_dirs
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any directory")
+def test_venv_is_kept_when_a_symlinked_root_is_unreachable(tmp_path):
+    (tmp_path / ".local" / "venvs" / "myapp").mkdir(parents=True)
+    (tmp_path / "locked" / "Documents" / "myapp").mkdir(parents=True)
+    (tmp_path / "Documents").symlink_to(tmp_path / "locked" / "Documents")
+    (tmp_path / "locked").chmod(0)
+    try:
+        scan = run_script("hygiene-scan.sh", tmp_path)
+        run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+    finally:
+        (tmp_path / "locked").chmod(0o755)
+
+    assert "SKIP VENV" in scan
+    assert (tmp_path / ".local" / "venvs" / "myapp").is_dir()
+
+
+def test_venv_project_is_found_through_a_symlinked_root(tmp_path):
+    (tmp_path / ".local" / "venvs" / "myapp").mkdir(parents=True)
+    (tmp_path / "elsewhere" / "myapp").mkdir(parents=True)
+    (tmp_path / "Documents").symlink_to(tmp_path / "elsewhere")
+
+    assert "ORPHAN VENV" not in run_script("hygiene-scan.sh", tmp_path)
+    run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+
+    assert (tmp_path / ".local" / "venvs" / "myapp").is_dir()
