@@ -7,6 +7,7 @@ This prints a compact report. It does not modify files.
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import signal
 import subprocess
@@ -66,7 +67,20 @@ CACHE_NAMES = {
     "state-snapshots",
 }
 
-PRUNE_NAMES = CACHE_NAMES | {
+
+def archive_names(projects: Path) -> set[str]:
+    """On-disk spellings of the archive folder on a case-insensitive filesystem."""
+    try:
+        return {
+            entry.name
+            for entry in projects.iterdir()
+            if entry.name.lower() == "archive" and entry.samefile(projects / "Archive")
+        }
+    except OSError:
+        return set()
+
+
+PRUNE_NAMES = CACHE_NAMES | archive_names(PROJECTS) | {
     ".git",
     "Archive",
     "Library",
@@ -260,7 +274,11 @@ def user_launchagent_labels() -> set[str]:
         return set()
     labels: set[str] = set()
     for plist in agents_dir.glob("*.plist"):
-        labels.add(plist.stem)
+        try:
+            with plist.open("rb") as handle:
+                labels.add(plistlib.load(handle)["Label"])
+        except Exception:
+            labels.add(plist.stem)
     return labels
 
 
@@ -271,7 +289,7 @@ def find_launchagent_issues() -> list[LaunchAgentHit]:
     if not out:
         return hits
     for line in out.splitlines():
-        parts = line.split()
+        parts = line.split("\t")
         if len(parts) < 3 or parts[2] not in labels:
             continue
         pid, last_exit, label = parts[0], parts[1], parts[2]
@@ -339,7 +357,7 @@ def find_orphans(max_depth: int = 3) -> list[Path]:
                 continue
 
             has_marker = any((path / marker).exists() for marker in PROJECT_MARKERS)
-            empty = not any(path.iterdir()) if path.exists() else False
+            empty = all(child.name == ".DS_Store" for child in path.iterdir()) if path.exists() else False
             if empty and is_app_owned_empty_dir(path):
                 dirnames[:] = [name for name in dirnames if name not in PRUNE_NAMES]
                 continue

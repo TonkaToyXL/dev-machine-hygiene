@@ -1,7 +1,10 @@
 import os
+import plistlib
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -110,3 +113,67 @@ def test_find_caches_keeps_caches_whose_size_is_unknown(monkeypatch, tmp_path):
     hits, _ = hygiene_scan.find_caches()
 
     assert [hit.path for hit in hits] == [tmp_path / "node_modules"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any directory")
+def test_venv_is_kept_when_a_project_root_cannot_be_searched(tmp_path):
+    (tmp_path / ".local" / "venvs" / "myapp").mkdir(parents=True)
+    (tmp_path / "Documents" / "myapp").mkdir(parents=True)
+    (tmp_path / "Documents").chmod(0)
+    try:
+        scan = run_script("hygiene-scan.sh", tmp_path)
+        run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+    finally:
+        (tmp_path / "Documents").chmod(0o755)
+
+    assert "ORPHAN VENV" not in scan
+    assert "SKIP VENV" in scan
+    assert (tmp_path / ".local" / "venvs" / "myapp").is_dir()
+
+
+def test_archive_is_skipped_however_the_filesystem_spells_it(tmp_path):
+    (tmp_path / "Projects" / "archive").mkdir(parents=True)
+    if not (tmp_path / "Projects" / "Archive").exists():
+        pytest.skip("case-sensitive filesystem")
+    (tmp_path / "Projects" / "p").mkdir()
+    (tmp_path / "Projects" / "p" / "dangling").symlink_to(tmp_path / "missing")
+
+    run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+    run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+
+    (archive,) = (tmp_path / "Projects" / "archive").iterdir()
+    assert [path.name for path in (archive / "misc").iterdir()] == ["dangling"]
+    assert "dangling" not in run_script("hygiene-scan.sh", tmp_path)
+    assert hygiene_scan.archive_names(tmp_path / "Projects") == {"archive"}
+
+
+def test_launchagent_is_matched_by_label_not_file_name(monkeypatch, tmp_path):
+    agents = tmp_path / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    (agents / "file-name.plist").write_bytes(plistlib.dumps({"Label": "com.example.other label"}))
+    (agents / "broken.plist").write_text("not a plist")
+    monkeypatch.setattr(hygiene_scan, "HOME", tmp_path)
+    monkeypatch.setattr(
+        hygiene_scan,
+        "run",
+        lambda args: "PID\tStatus\tLabel\n-\t3\tcom.example.other label\n-\t1\tbroken",
+    )
+
+    labels = [hit.label for hit in hygiene_scan.find_launchagent_issues()]
+
+    assert labels == ["broken", "com.example.other label"]
+
+
+def test_folder_holding_only_ds_store_counts_as_empty(monkeypatch, tmp_path):
+    for name in ("finder-only", "used"):
+        (tmp_path / "Documents" / name).mkdir(parents=True)
+        (tmp_path / "Documents" / name / ".DS_Store").write_text("x")
+    (tmp_path / "Documents" / "used" / "notes.txt").write_text("x")
+    monkeypatch.setattr(hygiene_scan, "HOME", tmp_path)
+    monkeypatch.setattr(hygiene_scan, "PROJECTS", tmp_path / "Projects")
+
+    assert hygiene_scan.find_orphans() == [tmp_path / "Documents" / "finder-only"]
+
+    empty_dirs = run_script("hygiene-scan.sh", tmp_path).split("-- Orphan venvs")[0]
+    assert "finder-only" in empty_dirs
+    assert "used" not in empty_dirs
