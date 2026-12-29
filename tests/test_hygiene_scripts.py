@@ -218,3 +218,23 @@ def test_full_scan_prunes_only_the_cleanup_archive(monkeypatch, tmp_path):
     monkeypatch.setattr(hygiene_scan, "PROJECT_SCAN_ROOTS", [projects, tmp_path / "Documents"])
 
     assert hygiene_scan.find_broken_links() == [unrelated / "dangling"]
+
+
+@pytest.mark.parametrize("symlinked", [False, True])
+def test_archived_venv_does_not_count_as_a_project(tmp_path, symlinked):
+    if symlinked:
+        (tmp_path / "elsewhere").mkdir()
+        (tmp_path / "Projects").symlink_to(tmp_path / "elsewhere")
+    archive = tmp_path / "Projects" / "Archive"
+    (archive / "2000-01-machine-hygiene" / "orphan-venvs" / "gone").mkdir(parents=True)
+    (archive / "kept").mkdir()
+    for name in ("gone", "kept"):
+        (tmp_path / ".local" / "venvs" / name).mkdir(parents=True)
+
+    scan = run_script("hygiene-scan.sh", tmp_path)
+    run_script("hygiene-cleanup.sh", tmp_path, "--execute")
+
+    assert "venvs/gone" in scan
+    assert "venvs/kept" not in scan
+    assert not (tmp_path / ".local" / "venvs" / "gone").exists()
+    assert (tmp_path / ".local" / "venvs" / "kept").is_dir()

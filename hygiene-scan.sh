@@ -8,7 +8,9 @@ venv_is_orphan() {
   for root in "$HOME/Projects" "$HOME/Documents"; do
     # The trailing slash follows a symlinked root and makes an unreachable target an error
     [ -e "$root" ] || [ -L "$root" ] || continue
-    if ! found=$(find "$root/" -maxdepth 5 -type d -iname "*$1*" -print -quit 2>/dev/null) && [ -z "$found" ]; then
+    # What earlier cleanups archived is not a live project
+    if ! found=$(find "$root/" -maxdepth 5 -type d \( -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-machine-hygiene' -prune \
+      -o -iname "*$1*" -print -quit \) 2>/dev/null) && [ -z "$found" ]; then
       echo "SKIP VENV (could not search $root): $1"
       return 1
     fi
