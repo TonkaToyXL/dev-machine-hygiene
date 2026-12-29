@@ -67,20 +67,7 @@ CACHE_NAMES = {
     "state-snapshots",
 }
 
-
-def archive_names(projects: Path) -> set[str]:
-    """On-disk spellings of the archive folder on a case-insensitive filesystem."""
-    try:
-        return {
-            entry.name
-            for entry in projects.iterdir()
-            if entry.name.lower() == "archive" and entry.samefile(projects / "Archive")
-        }
-    except OSError:
-        return set()
-
-
-PRUNE_NAMES = CACHE_NAMES | archive_names(PROJECTS) | {
+PRUNE_NAMES = CACHE_NAMES | {
     ".git",
     "Archive",
     "Library",
@@ -185,6 +172,18 @@ def is_ignored_broken_link(path: Path) -> bool:
     return any(path.is_relative_to(prefix) for prefix in IGNORED_BROKEN_LINK_PREFIXES)
 
 
+def is_pruned(path: Path) -> bool:
+    if path.name in PRUNE_NAMES:
+        return True
+    if path.name.lower() != "archive":
+        return False
+    try:
+        # the cleanup archive under another spelling on a case-insensitive filesystem
+        return path.samefile(PROJECTS / "Archive")
+    except OSError:
+        return False
+
+
 def find_projects(max_depth: int = 4) -> list[ProjectHit]:
     hits: dict[Path, ProjectHit] = {}
     for root in existing_roots(PROJECT_SCAN_ROOTS):
@@ -210,7 +209,7 @@ def find_projects(max_depth: int = 4) -> list[ProjectHit]:
                     dirnames[:] = []
                     continue
 
-            dirnames[:] = [name for name in dirnames if name not in PRUNE_NAMES]
+            dirnames[:] = [name for name in dirnames if not is_pruned(path / name)]
     return sorted(hits.values(), key=lambda hit: str(hit.path))
 
 
@@ -240,7 +239,7 @@ def find_caches(max_depth: int = 6, min_mb: int = 50) -> tuple[list[CacheHit], l
                             hits.append(CacheHit(child, size))
                 else:
                     keep.append(name)
-            dirnames[:] = [name for name in keep if name not in PRUNE_NAMES]
+            dirnames[:] = [name for name in keep if not is_pruned(path / name)]
     return (
         sorted(hits, key=lambda hit: hit.path.name),
         sorted(watched, key=lambda hit: hit.path.name),
@@ -264,7 +263,7 @@ def find_broken_links(max_depth: int = 6) -> list[Path]:
                         broken.append(child)
                 except OSError:
                     pass
-            dirnames[:] = [name for name in dirnames if name not in PRUNE_NAMES]
+            dirnames[:] = [name for name in dirnames if not is_pruned(path / name)]
     return sorted(broken)
 
 
@@ -322,7 +321,7 @@ def count_broken_links(roots: list[Path], max_depth: int = 4) -> int:
                         total += 1
                 except OSError:
                     pass
-            dirnames[:] = [name for name in dirnames if name not in PRUNE_NAMES]
+            dirnames[:] = [name for name in dirnames if not is_pruned(path / name)]
     return total
 
 
@@ -333,7 +332,7 @@ def find_large_home_files(min_mb: int = 500) -> list[tuple[Path, str]]:
             continue
         for dirpath, dirnames, filenames in os.walk(root):
             path = Path(dirpath)
-            dirnames[:] = [name for name in dirnames if name not in PRUNE_NAMES]
+            dirnames[:] = [name for name in dirnames if not is_pruned(path / name)]
             for name in filenames:
                 child = path / name
                 try:
@@ -359,11 +358,11 @@ def find_orphans(max_depth: int = 3) -> list[Path]:
             has_marker = any((path / marker).exists() for marker in PROJECT_MARKERS)
             empty = all(child.name == ".DS_Store" for child in path.iterdir()) if path.exists() else False
             if empty and is_app_owned_empty_dir(path):
-                dirnames[:] = [name for name in dirnames if name not in PRUNE_NAMES]
+                dirnames[:] = [name for name in dirnames if not is_pruned(path / name)]
                 continue
             if path != root and (empty or (ORPHAN_NAME.search(path.name) and not has_marker)):
                 orphans.append(path)
-            dirnames[:] = [name for name in dirnames if name not in PRUNE_NAMES]
+            dirnames[:] = [name for name in dirnames if not is_pruned(path / name)]
     return sorted(orphans)
 
 

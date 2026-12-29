@@ -144,7 +144,6 @@ def test_archive_is_skipped_however_the_filesystem_spells_it(tmp_path):
     (archive,) = (tmp_path / "Projects" / "archive").iterdir()
     assert [path.name for path in (archive / "misc").iterdir()] == ["dangling"]
     assert "dangling" not in run_script("hygiene-scan.sh", tmp_path)
-    assert hygiene_scan.archive_names(tmp_path / "Projects") == {"archive"}
 
 
 def test_launchagent_is_matched_by_label_not_file_name(monkeypatch, tmp_path):
@@ -204,3 +203,18 @@ def test_venv_project_is_found_through_a_symlinked_root(tmp_path):
     run_script("hygiene-cleanup.sh", tmp_path, "--execute")
 
     assert (tmp_path / ".local" / "venvs" / "myapp").is_dir()
+
+
+def test_full_scan_prunes_only_the_cleanup_archive(monkeypatch, tmp_path):
+    projects = tmp_path / "Projects"
+    archived = projects / "archive"
+    unrelated = tmp_path / "Documents" / "archive"
+    for folder in (archived, unrelated):
+        folder.mkdir(parents=True)
+        (folder / "dangling").symlink_to(tmp_path / "missing")
+    if not (projects / "Archive").exists():
+        pytest.skip("case-sensitive filesystem")
+    monkeypatch.setattr(hygiene_scan, "PROJECTS", projects)
+    monkeypatch.setattr(hygiene_scan, "PROJECT_SCAN_ROOTS", [projects, tmp_path / "Documents"])
+
+    assert hygiene_scan.find_broken_links() == [unrelated / "dangling"]
