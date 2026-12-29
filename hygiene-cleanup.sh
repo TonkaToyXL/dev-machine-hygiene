@@ -34,6 +34,28 @@ archive() {
   fi
 }
 
+# False when a project matches, or when a root cannot be searched (e.g. macOS privacy protection)
+venv_is_orphan() {
+  local root found
+  for root in "$HOME/Projects" "$HOME/Documents"; do
+    # The trailing slash follows a symlinked root and makes an unreachable target an error
+    [ -e "$root" ] || [ -L "$root" ] || continue
+    # What earlier cleanups archived is not a live project
+    if ! found=$(find "$root/" -maxdepth 5 -type d \( -name '[0-9][0-9][0-9][0-9]-[0-9][0-9]-machine-hygiene' -prune \
+      -o -iname "*$1*" -print -quit \) 2>/dev/null) && [ -z "$found" ]; then
+      echo "SKIP VENV (could not search $root): $1"
+      return 1
+    fi
+    [ -z "$found" ] || return 1
+  done
+}
+
+# -samefile also matches an existing "archive" on a case-insensitive filesystem
+skip_archive=(-path "$HOME/Projects/Archive")
+if [ -e "$HOME/Projects/Archive" ]; then
+  skip_archive=(-samefile "$HOME/Projects/Archive")
+fi
+
 echo "=== Hygiene Cleanup $(date) mode=$($EXECUTE && echo EXECUTE || echo DRY-RUN) ==="
 
 # Codex marketplace staging
@@ -56,7 +78,7 @@ if [ -d "$HOME/.local/venvs" ]; then
   for v in "$HOME/.local/venvs"/*; do
     [ -d "$v" ] || continue
     name=$(basename "$v")
-    if [ -z "$(find "$HOME/Projects" "$HOME/Documents" -maxdepth 5 -type d -iname "*${name}*" -print -quit 2>/dev/null)" ]; then
+    if venv_is_orphan "$name"; then
       archive "$v" "$ARCHIVE/orphan-venvs/$name"
     fi
   done
@@ -65,12 +87,12 @@ fi
 # Broken symlinks in Projects
 while IFS= read -r -d '' link; do
   archive "$link" "$ARCHIVE/misc/$(basename "$link")"
-done < <(find "$HOME/Projects" -path "$HOME/Projects/Archive" -prune -o -type l ! -exec test -e {} \; -print0 2>/dev/null)
+done < <(find "$HOME/Projects" "${skip_archive[@]}" -prune -o -type l ! -exec test -e {} \; -print0 2>/dev/null)
 
 # pytest caches
 while IFS= read -r -d '' d; do
   archive "$d" "$ARCHIVE/misc/pytest_cache"
-done < <(find "$HOME/Projects" "$HOME/Documents" -path "$HOME/Projects/Archive" -prune -o -name ".pytest_cache" -type d -prune -print0 2>/dev/null)
+done < <(find "$HOME/Projects" "$HOME/Documents" "${skip_archive[@]}" -prune -o -name ".pytest_cache" -type d -prune -print0 2>/dev/null)
 
 # DMGs in Downloads
 for f in "$HOME/Downloads/"*.dmg; do
